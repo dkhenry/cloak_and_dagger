@@ -93,8 +93,18 @@ func (c *AdminClient) CreateClient(ctx context.Context, realmName, clientId stri
 // CreateUser creates a new user in a given realm and sets their password.
 func (c *AdminClient) CreateUser(ctx context.Context, realmName, username, password string) error {
 	payload := map[string]interface{}{
+<<<<<<< HEAD
 		"username": username,
 		"enabled":  true,
+=======
+		"username":        username,
+		"email":           username + "@example.com",
+		"firstName":       "Benchmark",
+		"lastName":        "User",
+		"enabled":         true,
+		"emailVerified":   true,
+		"requiredActions": []string{},
+>>>>>>> cascade/read-tasks-md-and-beging-the-d14c42
 		"credentials": []map[string]interface{}{
 			{
 				"type":      "password",

@@ -11,6 +11,13 @@ import (
 )
 
 func TestKeycloakContainerStarts(t *testing.T) {
+<<<<<<< HEAD
+=======
+	if testing.Short() {
+		t.Skip("skipping integration test in short mode")
+	}
+
+>>>>>>> cascade/read-tasks-md-and-beging-the-d14c42
 	err := testenv.RequireDocker()
 	if err != nil {
 		t.Skipf("Skipping integration test: %v", err)
@@ -23,7 +30,11 @@ func TestKeycloakContainerStarts(t *testing.T) {
 
 	// Verify the base URL is reachable (we already waited for health in StartKeycloak)
 	client := &http.Client{Timeout: 5 * time.Second}
+<<<<<<< HEAD
 	
+=======
+
+>>>>>>> cascade/read-tasks-md-and-beging-the-d14c42
 	// Check metrics endpoint
 	resp, err := client.Get(env.MetricsURL)
 	require.NoError(t, err)
