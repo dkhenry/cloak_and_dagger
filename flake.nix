@@ -35,8 +35,8 @@
             src = ./.;
 
             # We'll need to update this hash once we have a go.mod
-            vendorHash = "sha256-7K17JaXFsjf163g5PXCb5ng2gYdotnZ2IDKk8KFjNj0=";
-
+            vendorHash = "sha256-k2w022yX885DLKAmNOPl86o9prwWCE4gWIqpCeEDzTU=";
+            
             subPackages = [ "cmd/benchmark" ];
 
             env.CGO_ENABLED = if pkgs.stdenv.isLinux then 0 else 1;
