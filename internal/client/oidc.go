@@ -4,10 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-<<<<<<< HEAD
-=======
 	"io"
->>>>>>> cascade/read-tasks-md-and-beging-the-d14c42
 	"net/http"
 	"net/url"
 	"strings"
@@ -62,12 +59,8 @@ func (c *OIDCClient) Login(ctx context.Context, username, password string) (*Tok
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-<<<<<<< HEAD
-		return nil, fmt.Errorf("login failed with status: %d", resp.StatusCode)
-=======
 		body, _ := io.ReadAll(resp.Body)
 		return nil, fmt.Errorf("login failed with status: %d body: %s", resp.StatusCode, strings.TrimSpace(string(body)))
->>>>>>> cascade/read-tasks-md-and-beging-the-d14c42
 	}
 
 	var result TokenResponse
@@ -99,12 +92,8 @@ func (c *OIDCClient) RefreshToken(ctx context.Context, refreshToken string) (*To
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-<<<<<<< HEAD
-		return nil, fmt.Errorf("refresh token failed with status: %d", resp.StatusCode)
-=======
 		body, _ := io.ReadAll(resp.Body)
 		return nil, fmt.Errorf("refresh token failed with status: %d body: %s", resp.StatusCode, strings.TrimSpace(string(body)))
->>>>>>> cascade/read-tasks-md-and-beging-the-d14c42
 	}
 
 	var result TokenResponse
@@ -135,12 +124,8 @@ func (c *OIDCClient) Logout(ctx context.Context, refreshToken string) error {
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusNoContent && resp.StatusCode != http.StatusOK {
-<<<<<<< HEAD
-		return fmt.Errorf("logout failed with status: %d", resp.StatusCode)
-=======
 		body, _ := io.ReadAll(resp.Body)
 		return fmt.Errorf("logout failed with status: %d body: %s", resp.StatusCode, strings.TrimSpace(string(body)))
->>>>>>> cascade/read-tasks-md-and-beging-the-d14c42
 	}
 
 	return nil

@@ -20,13 +20,9 @@ import (
 )
 
 func TestFullBenchmarkRun(t *testing.T) {
-<<<<<<< HEAD
-=======
 	if testing.Short() {
 		t.Skip("skipping integration test in short mode")
 	}
-
->>>>>>> cascade/read-tasks-md-and-beging-the-d14c42
 	err := testenv.RequireDocker()
 	if err != nil {
 		t.Skipf("Skipping integration test: %v", err)
@@ -79,11 +75,7 @@ func TestFullBenchmarkRun(t *testing.T) {
 	engine := benchmark.NewEngine(cfg, metricsChan)
 	engine.SetFixtures(realms, users)
 
-<<<<<<< HEAD
-	coordinator := monitor.NewCoordinator(cfg.KeycloakURL, metricsChan)
-=======
 	coordinator := monitor.NewCoordinator(cfg.MetricsURL, metricsChan)
->>>>>>> cascade/read-tasks-md-and-beging-the-d14c42
 	err = coordinator.Start(ctx)
 	require.NoError(t, err)
 

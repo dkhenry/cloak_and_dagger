@@ -150,6 +150,7 @@ func init() {
 	rootCmd.AddCommand(runCmd)
 
 	runCmd.Flags().StringVar(&runCfg.KeycloakURL, "url", runCfg.KeycloakURL, "Keycloak base URL")
+	runCmd.Flags().StringVar(&runCfg.MetricsURL, "metrics-url", runCfg.MetricsURL, "Keycloak metrics URL")
 	runCmd.Flags().StringVar(&runCfg.AdminUsername, "username", runCfg.AdminUsername, "Admin username")
 	runCmd.Flags().StringVar(&runCfg.AdminPassword, "password", runCfg.AdminPassword, "Admin password")
 	runCmd.Flags().IntVar(&runCfg.LoadParameter, "load", runCfg.LoadParameter, "Primary load parameter that scales the benchmark")

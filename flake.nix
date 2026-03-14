@@ -26,7 +26,7 @@
           "-X" "main.date=${date}"
         ] ++ pkgs.lib.optionals pkgs.stdenv.isLinux [ "-extldflags" "-static" ];
 
-      in {
+      in rec {
         packages = rec {
           keycloak-benchmark = pkgs.buildGoModule {
             pname = "keycloak-benchmark";
@@ -51,7 +51,83 @@
             };
           };
 
+          benchmark-with-keycloak = pkgs.writeShellApplication {
+            name = "benchmark-with-keycloak";
+            runtimeInputs = with pkgs; [
+              coreutils
+              curl
+              docker
+              gnugrep
+              keycloak-benchmark
+            ];
+            text = ''
+              set -euo pipefail
+
+              image="''${KEYCLOAK_IMAGE:-quay.io/keycloak/keycloak:26.1.0}"
+              container_name="''${KEYCLOAK_CONTAINER_NAME:-keycloak-benchmark}"
+              host="''${KEYCLOAK_HOST:-127.0.0.1}"
+              keycloak_port="''${KEYCLOAK_PORT:-8080}"
+              metrics_port="''${KEYCLOAK_METRICS_PORT:-9000}"
+              admin_username="''${KEYCLOAK_ADMIN_USERNAME:-admin}"
+              admin_password="''${KEYCLOAK_ADMIN_PASSWORD:-admin}"
+              output_file="''${BENCHMARK_OUTPUT:-benchmark-result.json}"
+              keycloak_url="http://''${host}:''${keycloak_port}"
+              metrics_url="http://''${host}:''${metrics_port}/metrics"
+
+              cleanup() {
+                docker rm -f "$container_name" >/dev/null 2>&1 || true
+              }
+
+              trap cleanup EXIT INT TERM
+
+              cleanup
+
+              docker run -d \
+                --name "$container_name" \
+                -p "''${keycloak_port}:8080" \
+                -p "''${metrics_port}:9000" \
+                -e KC_BOOTSTRAP_ADMIN_USERNAME="$admin_username" \
+                -e KC_BOOTSTRAP_ADMIN_PASSWORD="$admin_password" \
+                -e KEYCLOAK_ADMIN="$admin_username" \
+                -e KEYCLOAK_ADMIN_PASSWORD="$admin_password" \
+                "$image" \
+                start-dev \
+                --http-port=8080 \
+                --http-management-port=9000 \
+                --metrics-enabled=true \
+                --hostname-strict=false >/dev/null
+
+              for _ in $(seq 1 120); do
+                if curl -fsS "$keycloak_url/realms/master/.well-known/openid-configuration" >/dev/null && \
+                   curl -fsS "$metrics_url" >/dev/null; then
+                  benchmark run \
+                    --url "$keycloak_url" \
+                    --username "$admin_username" \
+                    --password "$admin_password" \
+                    --output "$output_file" \
+                    "$@"
+                  exit 0
+                fi
+                sleep 2
+              done
+
+              echo "Timed out waiting for Keycloak to become ready" >&2
+              docker logs "$container_name" >&2 || true
+              exit 1
+            '';
+          };
+
           default = keycloak-benchmark;
+        };
+
+        apps = rec {
+          default = flake-utils.lib.mkApp {
+            drv = packages.keycloak-benchmark;
+          };
+
+          benchmark-with-keycloak = flake-utils.lib.mkApp {
+            drv = packages.benchmark-with-keycloak;
+          };
         };
 
         devShells.default = pkgs.mkShell {

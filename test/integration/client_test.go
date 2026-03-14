@@ -11,13 +11,9 @@ import (
 )
 
 func TestAdminClientWorkflows(t *testing.T) {
-<<<<<<< HEAD
-=======
 	if testing.Short() {
 		t.Skip("skipping integration test in short mode")
 	}
-
->>>>>>> cascade/read-tasks-md-and-beging-the-d14c42
 	err := testenv.RequireDocker()
 	if err != nil {
 		t.Skipf("Skipping integration test: %v", err)

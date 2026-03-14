@@ -2,10 +2,7 @@ package benchmark
 
 import (
 	"context"
-<<<<<<< HEAD
-=======
 	"errors"
->>>>>>> cascade/read-tasks-md-and-beging-the-d14c42
 	"fmt"
 	"math/rand"
 	"sync"
@@ -156,11 +153,7 @@ func (e *Engine) worker(ctx context.Context, wg *sync.WaitGroup) {
 
 func (e *Engine) recordRequest(latency time.Duration, err error) {
 	e.requests.Add(1)
-<<<<<<< HEAD
-	if err != nil {
-=======
 	if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
->>>>>>> cascade/read-tasks-md-and-beging-the-d14c42
 		e.errors.Add(1)
 	}
 
