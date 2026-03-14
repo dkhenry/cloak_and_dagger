@@ -78,7 +78,15 @@ var runCmd = &cobra.Command{
 			users[realmName] = realmUsers
 		}
 
-		metricsChan, errChan := tui.RunDashboard(runCfg.Duration)
+		var metricsChan chan<- tui.MetricsMsg
+		var dashboardErrChan <-chan error
+		stdinInfo, stdinErr := os.Stdin.Stat()
+		stdoutInfo, stdoutErr := os.Stdout.Stat()
+		if stdinErr == nil && stdoutErr == nil &&
+			(stdinInfo.Mode()&os.ModeCharDevice) != 0 &&
+			(stdoutInfo.Mode()&os.ModeCharDevice) != 0 {
+			metricsChan, dashboardErrChan = tui.RunDashboard(runCfg.Duration)
+		}
 
 		engine := benchmark.NewEngine(runCfg, metricsChan)
 		engine.SetFixtures(realms, users)
@@ -91,19 +99,75 @@ var runCmd = &cobra.Command{
 			os.Exit(1)
 		}
 
-		// Run engine in background to allow TUI to block
+		runStarted := time.Now()
+		var stopDashboardPublisher context.CancelFunc
+		var dashboardPublisherDone chan struct{}
+		if metricsChan != nil {
+			var dashboardCtx context.Context
+			dashboardCtx, stopDashboardPublisher = context.WithCancel(ctx)
+			dashboardPublisherDone = make(chan struct{})
+			go func() {
+				defer close(dashboardPublisherDone)
+				ticker := time.NewTicker(1 * time.Second)
+				defer ticker.Stop()
+				sendDashboardMetrics(metricsChan, buildDashboardMetrics(tui.StatusRunning, runStarted, runCfg.Duration, engine, coordinator, nil))
+				for {
+					select {
+					case <-dashboardCtx.Done():
+						return
+					case <-ticker.C:
+						sendDashboardMetrics(metricsChan, buildDashboardMetrics(tui.StatusRunning, runStarted, runCfg.Duration, engine, coordinator, nil))
+					}
+				}
+			}()
+		}
+
+		engineDone := make(chan error, 1)
 		go func() {
-			if err := engine.Run(ctx); err != nil {
-				fmt.Fprintf(os.Stderr, "\nBenchmark failed: %v\n", err)
-				cancel()
-			}
-			close(metricsChan)
+			engineDone <- engine.Run(ctx)
 		}()
 
-		// Wait for TUI to finish
-		if err := <-errChan; err != nil {
-			fmt.Fprintf(os.Stderr, "Error running dashboard: %v\n", err)
-			cancel()
+		if dashboardErrChan != nil {
+			go func() {
+				if err := <-dashboardErrChan; err != nil {
+					fmt.Fprintf(os.Stderr, "Error running dashboard: %v\n", err)
+					cancel()
+				}
+			}()
+		}
+
+		var runErr error
+		select {
+		case err := <-engineDone:
+			if err != nil {
+				runErr = fmt.Errorf("benchmark failed: %w", err)
+			}
+		case err := <-coordinator.Error():
+			if err != nil {
+				runErr = fmt.Errorf("monitoring failed: %w", err)
+			}
+		}
+
+		if metricsChan != nil {
+			status := tui.StatusCompleted
+			if runErr != nil {
+				status = tui.StatusError
+			}
+			sendDashboardMetrics(metricsChan, buildDashboardMetrics(status, runStarted, runCfg.Duration, engine, coordinator, runErr))
+		}
+
+		if stopDashboardPublisher != nil {
+			stopDashboardPublisher()
+			<-dashboardPublisherDone
+		}
+
+		cancel()
+		if metricsChan != nil {
+			close(metricsChan)
+		}
+
+		if runErr != nil {
+			fmt.Fprintf(os.Stderr, "\n%v\n", runErr)
 			os.Exit(1)
 		}
 
@@ -160,4 +224,46 @@ func init() {
 	runCmd.Flags().DurationVar(&runCfg.RampUp, "ramp-up", runCfg.RampUp, "Ramp-up duration")
 	runCmd.Flags().DurationVar(&runCfg.RampDown, "ramp-down", runCfg.RampDown, "Ramp-down duration")
 	runCmd.Flags().StringVar(&runCfg.OutputFile, "output", runCfg.OutputFile, "Path to save the benchmark result file")
+}
+
+func buildDashboardMetrics(status tui.BenchmarkStatus, startedAt time.Time, duration time.Duration, engine *benchmark.Engine, coordinator *monitor.Coordinator, runErr error) tui.MetricsMsg {
+	elapsed := time.Since(startedAt)
+	if elapsed < 0 {
+		elapsed = 0
+	}
+
+	reqs, errs, latencies := engine.GetStats()
+	summaryDuration := elapsed
+	if summaryDuration <= 0 {
+		summaryDuration = time.Nanosecond
+	}
+	summary := report.Aggregate(summaryDuration, reqs, errs, latencies, nil)
+
+	metrics := tui.Metrics{
+		Status:     status,
+		Elapsed:    elapsed,
+		TotalTime:  duration,
+		RPS:        summary.RPS,
+		LatencyAvg: summary.LatencyAvg,
+		LatencyP95: summary.LatencyP95,
+		LatencyP99: summary.LatencyP99,
+		Error:      runErr,
+	}
+
+	samples := coordinator.GetSamples()
+	if len(samples) > 0 {
+		latestSample := samples[len(samples)-1]
+		metrics.CPUUsage = latestSample.CPUUsage
+		metrics.JVMHeap = latestSample.JVMHeap / (1024 * 1024)
+		metrics.JVMNonHeap = latestSample.JVMNonHeap / (1024 * 1024)
+	}
+
+	return tui.MetricsMsg(metrics)
+}
+
+func sendDashboardMetrics(metricsChan chan<- tui.MetricsMsg, metrics tui.MetricsMsg) {
+	select {
+	case metricsChan <- metrics:
+	default:
+	}
 }

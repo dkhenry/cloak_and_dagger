@@ -31,7 +31,6 @@ func NewCoordinator(targetURL string, metricsChan chan<- tui.MetricsMsg) *Coordi
 // Start begins the monitoring loop, sampling every 1 second
 func (c *Coordinator) Start(ctx context.Context) error {
 	ticker := time.NewTicker(1 * time.Second)
-	defer ticker.Stop()
 
 	// Do an initial collection to fail fast if metrics are unavailable
 	sample, err := c.collector.Collect(ctx)
@@ -41,6 +40,7 @@ func (c *Coordinator) Start(ctx context.Context) error {
 	c.recordSample(sample)
 
 	go func() {
+		defer ticker.Stop()
 		for {
 			select {
 			case <-ctx.Done():
