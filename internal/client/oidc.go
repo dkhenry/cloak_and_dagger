@@ -38,7 +38,7 @@ type TokenResponse struct {
 }
 
 // Login authenticates a user using the resource owner password credentials grant
-func (c *OIDCClient) Login(ctx context.Context, username, password string) (*TokenResponse, error) {
+func (c *OIDCClient) Login(ctx context.Context, username, password string) (*TokenResponse, int, error) {
 	data := url.Values{}
 	data.Set("client_id", c.ClientID)
 	data.Set("username", username)
@@ -48,31 +48,31 @@ func (c *OIDCClient) Login(ctx context.Context, username, password string) (*Tok
 	reqURL := fmt.Sprintf("%s/realms/%s/protocol/openid-connect/token", c.BaseURL, c.Realm)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, reqURL, strings.NewReader(data.Encode()))
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 
 	resp, err := c.HTTPClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("login request failed: %w", err)
+		return nil, 0, fmt.Errorf("login request failed: %w", err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("login failed with status: %d body: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+		return nil, resp.StatusCode, fmt.Errorf("login failed with status: %d body: %s", resp.StatusCode, strings.TrimSpace(string(body)))
 	}
 
 	var result TokenResponse
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		return nil, fmt.Errorf("failed to decode token response: %w", err)
+		return nil, resp.StatusCode, fmt.Errorf("failed to decode token response: %w", err)
 	}
 
-	return &result, nil
+	return &result, resp.StatusCode, nil
 }
 
 // RefreshToken gets a new access token using a refresh token
-func (c *OIDCClient) RefreshToken(ctx context.Context, refreshToken string) (*TokenResponse, error) {
+func (c *OIDCClient) RefreshToken(ctx context.Context, refreshToken string) (*TokenResponse, int, error) {
 	data := url.Values{}
 	data.Set("client_id", c.ClientID)
 	data.Set("refresh_token", refreshToken)
@@ -81,31 +81,31 @@ func (c *OIDCClient) RefreshToken(ctx context.Context, refreshToken string) (*To
 	reqURL := fmt.Sprintf("%s/realms/%s/protocol/openid-connect/token", c.BaseURL, c.Realm)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, reqURL, strings.NewReader(data.Encode()))
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 
 	resp, err := c.HTTPClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("refresh token request failed: %w", err)
+		return nil, 0, fmt.Errorf("refresh token request failed: %w", err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("refresh token failed with status: %d body: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+		return nil, resp.StatusCode, fmt.Errorf("refresh token failed with status: %d body: %s", resp.StatusCode, strings.TrimSpace(string(body)))
 	}
 
 	var result TokenResponse
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		return nil, fmt.Errorf("failed to decode token response: %w", err)
+		return nil, resp.StatusCode, fmt.Errorf("failed to decode token response: %w", err)
 	}
 
-	return &result, nil
+	return &result, resp.StatusCode, nil
 }
 
 // Logout ends the user session
-func (c *OIDCClient) Logout(ctx context.Context, refreshToken string) error {
+func (c *OIDCClient) Logout(ctx context.Context, refreshToken string) (int, error) {
 	data := url.Values{}
 	data.Set("client_id", c.ClientID)
 	data.Set("refresh_token", refreshToken)
@@ -113,20 +113,20 @@ func (c *OIDCClient) Logout(ctx context.Context, refreshToken string) error {
 	reqURL := fmt.Sprintf("%s/realms/%s/protocol/openid-connect/logout", c.BaseURL, c.Realm)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, reqURL, strings.NewReader(data.Encode()))
 	if err != nil {
-		return err
+		return 0, err
 	}
 	req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 
 	resp, err := c.HTTPClient.Do(req)
 	if err != nil {
-		return fmt.Errorf("logout request failed: %w", err)
+		return 0, fmt.Errorf("logout request failed: %w", err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusNoContent && resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("logout failed with status: %d body: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+		return resp.StatusCode, fmt.Errorf("logout failed with status: %d body: %s", resp.StatusCode, strings.TrimSpace(string(body)))
 	}
 
-	return nil
+	return resp.StatusCode, nil
 }

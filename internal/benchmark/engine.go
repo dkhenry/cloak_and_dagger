@@ -14,6 +14,8 @@ import (
 	"github.com/keycloak-benchmark/keycloak-benchmark/internal/tui"
 )
 
+const maxRetainedOperations = 5000
+
 // Engine handles the execution of benchmark workloads
 type Engine struct {
 	cfg         *config.Config
@@ -29,9 +31,12 @@ type Engine struct {
 	errors    atomic.Int64
 	startTime time.Time
 
-	// Latency tracking
 	latenciesMu sync.Mutex
 	latencies   []time.Duration
+	opsMu       sync.Mutex
+	operations  []tui.OperationSample
+	rpsMu       sync.Mutex
+	rpsBuckets  map[int64]int64
 }
 
 // NewEngine creates a new benchmark engine
@@ -41,6 +46,7 @@ func NewEngine(cfg *config.Config, metricsChan chan<- tui.MetricsMsg) *Engine {
 		metricsChan: metricsChan,
 		errChan:     make(chan error, 1),
 		users:       make(map[string][]string),
+		rpsBuckets:  make(map[int64]int64),
 	}
 }
 
@@ -114,36 +120,46 @@ func (e *Engine) worker(ctx context.Context, wg *sync.WaitGroup) {
 		case <-ticker.C:
 			start := time.Now()
 
-			// Simple state machine for user session
 			var err error
+			var statusCode int
+			var operation string
+			tokenUsed := refreshToken
 			if refreshToken == "" {
-				// Login
+				operation = "login"
 				var resp *client.TokenResponse
-				resp, err = oidcClient.Login(ctx, username, password)
+				resp, statusCode, err = oidcClient.Login(ctx, username, password)
 				if err == nil {
 					refreshToken = resp.RefreshToken
+					tokenUsed = refreshToken
 				}
 			} else {
-				// Refresh or Logout
 				if rand.Float32() < 0.8 {
-					// Refresh
+					operation = "refresh"
 					var resp *client.TokenResponse
-					resp, err = oidcClient.RefreshToken(ctx, refreshToken)
+					resp, statusCode, err = oidcClient.RefreshToken(ctx, refreshToken)
 					if err == nil {
 						refreshToken = resp.RefreshToken
 					}
 				} else {
-					// Logout
-					err = oidcClient.Logout(ctx, refreshToken)
-					refreshToken = ""
+					operation = "logout"
+					statusCode, err = oidcClient.Logout(ctx, refreshToken)
+					if err == nil {
+						refreshToken = ""
+					}
 				}
 			}
 
 			latency := time.Since(start)
-			e.recordRequest(latency, err)
+			e.recordRequest(tui.OperationSample{
+				Timestamp:  time.Now(),
+				Operation:  operation,
+				Token:      formatTokenPreview(tokenUsed),
+				Data:       fmt.Sprintf("%s/%s %s", realm, username, clientID),
+				Latency:    latency,
+				ReturnCode: statusCode,
+			}, err)
 
 			if err != nil {
-				// Fail fast on any Keycloak error
 				e.failFast(fmt.Errorf("keycloak operation failed: %w", err))
 				return
 			}
@@ -151,15 +167,34 @@ func (e *Engine) worker(ctx context.Context, wg *sync.WaitGroup) {
 	}
 }
 
-func (e *Engine) recordRequest(latency time.Duration, err error) {
-	e.requests.Add(1)
+func (e *Engine) recordRequest(sample tui.OperationSample, err error) {
+	sample.Sequence = e.requests.Add(1)
 	if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 		e.errors.Add(1)
 	}
 
 	e.latenciesMu.Lock()
-	e.latencies = append(e.latencies, latency)
+	e.latencies = append(e.latencies, sample.Latency)
 	e.latenciesMu.Unlock()
+
+	e.opsMu.Lock()
+	e.operations = append(e.operations, sample)
+	if len(e.operations) > maxRetainedOperations {
+		trimmed := make([]tui.OperationSample, maxRetainedOperations)
+		copy(trimmed, e.operations[len(e.operations)-maxRetainedOperations:])
+		e.operations = trimmed
+	}
+	e.opsMu.Unlock()
+
+	second := sample.Timestamp.Unix()
+	e.rpsMu.Lock()
+	e.rpsBuckets[second]++
+	for bucket := range e.rpsBuckets {
+		if bucket < second-120 {
+			delete(e.rpsBuckets, bucket)
+		}
+	}
+	e.rpsMu.Unlock()
 }
 
 func (e *Engine) failFast(err error) {
@@ -181,4 +216,72 @@ func (e *Engine) GetStats() (int64, int64, []time.Duration) {
 	e.latenciesMu.Unlock()
 
 	return reqs, errs, lats
+}
+
+func (e *Engine) GetRecentOperations(maxEntriesPerSecond int) []tui.OperationSample {
+	e.opsMu.Lock()
+	ops := make([]tui.OperationSample, len(e.operations))
+	copy(ops, e.operations)
+	e.opsMu.Unlock()
+
+	if maxEntriesPerSecond <= 0 || len(ops) == 0 {
+		return nil
+	}
+
+	sampled := make([]tui.OperationSample, 0, len(ops))
+	for start := 0; start < len(ops); {
+		second := ops[start].Timestamp.Unix()
+		end := start + 1
+		for end < len(ops) && ops[end].Timestamp.Unix() == second {
+			end++
+		}
+
+		group := ops[start:end]
+		if len(group) <= maxEntriesPerSecond {
+			sampled = append(sampled, group...)
+		} else {
+			for i := 0; i < maxEntriesPerSecond; i++ {
+				index := 0
+				if maxEntriesPerSecond > 1 {
+					index = i * (len(group) - 1) / (maxEntriesPerSecond - 1)
+				}
+				sampled = append(sampled, group[index])
+			}
+		}
+
+		start = end
+	}
+
+	return sampled
+}
+
+func (e *Engine) GetRPSHistory(points int) []float64 {
+	if points <= 0 {
+		return nil
+	}
+
+	history := make([]float64, points)
+	now := time.Now().Unix()
+
+	e.rpsMu.Lock()
+	for i := 0; i < points; i++ {
+		second := now - int64(points-1-i)
+		history[i] = float64(e.rpsBuckets[second])
+	}
+	e.rpsMu.Unlock()
+
+	return history
+}
+
+func formatTokenPreview(token string) string {
+	if token == "" {
+		return "-"
+	}
+
+	runes := []rune(token)
+	if len(runes) <= 16 {
+		return token
+	}
+
+	return string(runes[:8]) + "…" + string(runes[len(runes)-8:])
 }

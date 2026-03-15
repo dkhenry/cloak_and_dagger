@@ -238,16 +238,25 @@ func buildDashboardMetrics(status tui.BenchmarkStatus, startedAt time.Time, dura
 		summaryDuration = time.Nanosecond
 	}
 	summary := report.Aggregate(summaryDuration, reqs, errs, latencies, nil)
+	rpsHistory := engine.GetRPSHistory(48)
+	currentRPS := 0.0
+	if len(rpsHistory) > 0 {
+		currentRPS = rpsHistory[len(rpsHistory)-1]
+	}
 
 	metrics := tui.Metrics{
-		Status:     status,
-		Elapsed:    elapsed,
-		TotalTime:  duration,
-		RPS:        summary.RPS,
-		LatencyAvg: summary.LatencyAvg,
-		LatencyP95: summary.LatencyP95,
-		LatencyP99: summary.LatencyP99,
-		Error:      runErr,
+		Status:        status,
+		Elapsed:       elapsed,
+		TotalTime:     duration,
+		TotalRequests: reqs,
+		TotalErrors:   errs,
+		RPS:           currentRPS,
+		RPSHistory:    rpsHistory,
+		LatencyAvg:    summary.LatencyAvg,
+		LatencyP95:    summary.LatencyP95,
+		LatencyP99:    summary.LatencyP99,
+		Operations:    engine.GetRecentOperations(2),
+		Error:         runErr,
 	}
 
 	samples := coordinator.GetSamples()
