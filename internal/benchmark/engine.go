@@ -16,6 +16,8 @@ import (
 
 const maxRetainedOperations = 5000
 
+const invalidJWTToken = "invalid.jwt.token"
+
 // Engine handles the execution of benchmark workloads
 type Engine struct {
 	cfg         *config.Config
@@ -105,12 +107,13 @@ func (e *Engine) worker(ctx context.Context, wg *sync.WaitGroup) {
 	password := "password"
 	clientID := "benchmark-client-0" // simplified for now
 
-	oidcClient := client.NewOIDCClient(e.cfg.KeycloakURL, realm, clientID)
+	oidcClient := client.NewOIDCClient(e.cfg.KeycloakURL, realm, clientID, benchmarkClientSecret)
 
 	// Simple rate limiting
 	ticker := time.NewTicker(time.Second / time.Duration(e.cfg.RequestRate/e.cfg.Concurrency))
 	defer ticker.Stop()
 
+	var accessToken string
 	var refreshToken string
 
 	for {
@@ -123,27 +126,49 @@ func (e *Engine) worker(ctx context.Context, wg *sync.WaitGroup) {
 			var err error
 			var statusCode int
 			var operation string
-			tokenUsed := refreshToken
+			tokenUsed := accessToken
 			if refreshToken == "" {
 				operation = "login"
 				var resp *client.TokenResponse
 				resp, statusCode, err = oidcClient.Login(ctx, username, password)
 				if err == nil {
+					accessToken = resp.AccessToken
 					refreshToken = resp.RefreshToken
-					tokenUsed = refreshToken
+					tokenUsed = accessToken
 				}
 			} else {
-				if rand.Float32() < 0.8 {
+				r := rand.Float32()
+				switch {
+				case r < 0.80:
+					operation = "validate"
+					var valid bool
+					valid, statusCode, err = oidcClient.ValidateToken(ctx, accessToken)
+					if err == nil && !valid {
+						err = fmt.Errorf("validate returned invalid for active token")
+					}
+				case r < 0.81:
+					operation = "validate-invalid"
+					tokenUsed = invalidJWTToken
+					var valid bool
+					valid, statusCode, err = oidcClient.ValidateToken(ctx, invalidJWTToken)
+					if err == nil && valid {
+						err = fmt.Errorf("validate unexpectedly accepted invalid JWT")
+					}
+				case r < 0.96:
 					operation = "refresh"
 					var resp *client.TokenResponse
 					resp, statusCode, err = oidcClient.RefreshToken(ctx, refreshToken)
 					if err == nil {
+						accessToken = resp.AccessToken
 						refreshToken = resp.RefreshToken
+						tokenUsed = accessToken
 					}
-				} else {
+				default:
 					operation = "logout"
+					tokenUsed = refreshToken
 					statusCode, err = oidcClient.Logout(ctx, refreshToken)
 					if err == nil {
+						accessToken = ""
 						refreshToken = ""
 					}
 				}

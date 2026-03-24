@@ -8,6 +8,8 @@ import (
 	"github.com/keycloak-benchmark/keycloak-benchmark/internal/config"
 )
 
+const benchmarkClientSecret = "benchmark-client-secret"
+
 // Bootstrap sets up Keycloak with the necessary realms, clients, and users based on the load configuration.
 func Bootstrap(ctx context.Context, adminClient *client.AdminClient, cfg *config.Config) error {
 	// Scaling rules based on LoadParameter
@@ -34,7 +36,7 @@ func Bootstrap(ctx context.Context, adminClient *client.AdminClient, cfg *config
 
 		for j := 0; j < numClientsPerRealm; j++ {
 			clientId := fmt.Sprintf("benchmark-client-%d", j)
-			if err := adminClient.CreateClient(ctx, realmName, clientId); err != nil {
+			if err := adminClient.CreateClient(ctx, realmName, clientId, benchmarkClientSecret); err != nil {
 				return fmt.Errorf("failed to create client %s in realm %s: %w", clientId, realmName, err)
 			}
 		}

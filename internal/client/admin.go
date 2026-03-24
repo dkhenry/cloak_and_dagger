@@ -79,13 +79,17 @@ func (c *AdminClient) CreateRealm(ctx context.Context, realmName string) error {
 }
 
 // CreateClient creates a new OIDC client in a given realm.
-func (c *AdminClient) CreateClient(ctx context.Context, realmName, clientId string) error {
+func (c *AdminClient) CreateClient(ctx context.Context, realmName, clientId, clientSecret string) error {
+	publicClient := clientSecret == ""
 	payload := map[string]interface{}{
 		"clientId":                  clientId,
 		"enabled":                   true,
 		"directAccessGrantsEnabled": true,
-		"publicClient":              true,
+		"publicClient":              publicClient,
 		"protocol":                  "openid-connect",
+	}
+	if clientSecret != "" {
+		payload["secret"] = clientSecret
 	}
 	return c.doAdminPost(ctx, fmt.Sprintf("/admin/realms/%s/clients", realmName), payload)
 }

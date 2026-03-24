@@ -39,7 +39,7 @@ func TestAdminClientWorkflows(t *testing.T) {
 
 	// Test Create Client
 	clientId := "test-client"
-	err = adminClient.CreateClient(ctx, realmName, clientId)
+	err = adminClient.CreateClient(ctx, realmName, clientId, "")
 	require.NoError(t, err, "Should create client successfully")
 
 	// Test Create User

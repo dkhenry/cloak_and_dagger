@@ -13,18 +13,20 @@ import (
 
 // OIDCClient handles user-facing OIDC workflows for benchmarking
 type OIDCClient struct {
-	BaseURL    string
-	Realm      string
-	ClientID   string
-	HTTPClient *http.Client
+	BaseURL      string
+	Realm        string
+	ClientID     string
+	ClientSecret string
+	HTTPClient   *http.Client
 }
 
 // NewOIDCClient creates a new client for OIDC flows
-func NewOIDCClient(baseURL, realm, clientID string) *OIDCClient {
+func NewOIDCClient(baseURL, realm, clientID, clientSecret string) *OIDCClient {
 	return &OIDCClient{
-		BaseURL:  strings.TrimRight(baseURL, "/"),
-		Realm:    realm,
-		ClientID: clientID,
+		BaseURL:      strings.TrimRight(baseURL, "/"),
+		Realm:        realm,
+		ClientID:     clientID,
+		ClientSecret: clientSecret,
 		HTTPClient: &http.Client{
 			Timeout: 10 * time.Second,
 		},
@@ -44,6 +46,10 @@ func (c *OIDCClient) Login(ctx context.Context, username, password string) (*Tok
 	data.Set("username", username)
 	data.Set("password", password)
 	data.Set("grant_type", "password")
+	data.Set("scope", "openid")
+	if c.ClientSecret != "" {
+		data.Set("client_secret", c.ClientSecret)
+	}
 
 	reqURL := fmt.Sprintf("%s/realms/%s/protocol/openid-connect/token", c.BaseURL, c.Realm)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, reqURL, strings.NewReader(data.Encode()))
@@ -71,12 +77,53 @@ func (c *OIDCClient) Login(ctx context.Context, username, password string) (*Tok
 	return &result, resp.StatusCode, nil
 }
 
+// ValidateToken checks whether an access token is active via the OIDC introspection endpoint.
+func (c *OIDCClient) ValidateToken(ctx context.Context, accessToken string) (bool, int, error) {
+	data := url.Values{}
+	data.Set("client_id", c.ClientID)
+	data.Set("token", accessToken)
+	if c.ClientSecret != "" {
+		data.Set("client_secret", c.ClientSecret)
+	}
+
+	reqURL := fmt.Sprintf("%s/realms/%s/protocol/openid-connect/token/introspect", c.BaseURL, c.Realm)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, reqURL, strings.NewReader(data.Encode()))
+	if err != nil {
+		return false, 0, err
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+
+	resp, err := c.HTTPClient.Do(req)
+	if err != nil {
+		return false, 0, fmt.Errorf("validate token request failed: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(resp.Body)
+		return false, resp.StatusCode, fmt.Errorf("validate token failed with status: %d body: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+
+	var payload struct {
+		Active bool `json:"active"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+		return false, resp.StatusCode, fmt.Errorf("failed to decode validation response: %w", err)
+	}
+
+	return payload.Active, resp.StatusCode, nil
+}
+
 // RefreshToken gets a new access token using a refresh token
 func (c *OIDCClient) RefreshToken(ctx context.Context, refreshToken string) (*TokenResponse, int, error) {
 	data := url.Values{}
 	data.Set("client_id", c.ClientID)
 	data.Set("refresh_token", refreshToken)
 	data.Set("grant_type", "refresh_token")
+	data.Set("scope", "openid")
+	if c.ClientSecret != "" {
+		data.Set("client_secret", c.ClientSecret)
+	}
 
 	reqURL := fmt.Sprintf("%s/realms/%s/protocol/openid-connect/token", c.BaseURL, c.Realm)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, reqURL, strings.NewReader(data.Encode()))
@@ -109,6 +156,9 @@ func (c *OIDCClient) Logout(ctx context.Context, refreshToken string) (int, erro
 	data := url.Values{}
 	data.Set("client_id", c.ClientID)
 	data.Set("refresh_token", refreshToken)
+	if c.ClientSecret != "" {
+		data.Set("client_secret", c.ClientSecret)
+	}
 
 	reqURL := fmt.Sprintf("%s/realms/%s/protocol/openid-connect/logout", c.BaseURL, c.Realm)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, reqURL, strings.NewReader(data.Encode()))
